@@ -1,11 +1,13 @@
 const express = require('express');
-const db = require('./database');
-
-console.log('Conexión a la base de datos establecida');
+const supabase = require('./database');
 
 const app = express();
 const PORT = 3000;
 app.use(express.json())
+
+console.log('ESTOY EJECUTANDO EL INDEX ACTUALIZADO');
+
+console.log('Conexion a la base de datos establecida');
 
 app.get('/', (req, res) => {
     res.setHeader('Content-Type', 'text/plain');
@@ -13,8 +15,8 @@ app.get('/', (req, res) => {
 });
 
 const information = {
-  nombre: "Cuánto sabés del mundo",
-  descripcion: "API de preguntas de geografía",
+  nombre: "Cuanto sabes del mundo",
+  descripcion: "API de preguntas de geografia",
   version: "1.0.0",
   estado: "activa"
 }
@@ -23,90 +25,209 @@ app.get('/api', (req, res) => {
     res.json(information)
 })
 
-app.get('/api/preguntas', (req, res) => {
-    const preguntas = db.prepare(
-        'SELECT * FROM preguntas'
-    ).all();
+//Obtengo todas las preguntas de la base de datos
+app.get('/api/preguntas', async (req, res) => {
+    const { data, error } = await supabase
+        .from('preguntas')
+        .select('*')
+        .order('id', { ascending: true });
 
-    const resultado = preguntas.map(p => ({
-        ...p,
-        opciones: JSON.parse(p.opciones)
-    }));
-
-    res.json(resultado)
+    if (error) {
+        return res.status(500).json({
+            message: 'Error al obtener las preguntas',
+            error: error.message
+        });
+    }
+    res.json(data)
 })
 
-app.get('/api/preguntas/:id', (req, res) => {
+//Obtengo una pregunta por su id
+app.get('/api/preguntas/:id', async (req, res) => {
     const { id } = req.params;
-    const pregunta = db.prepare(
-        'SELECT * FROM preguntas WHERE id = ?'
-    ).get(id);
-    if (!pregunta) {
-       res.status(404).json({
-    message: 'Pregunta no encontrada' });
-    } 
-    pregunta.opciones = JSON.parse(pregunta.opciones);
-        res.json(pregunta);
+
+    const { data, error } = await supabase
+        .from('preguntas')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+    if (error) {
+        return res.status(500).json({
+            message: 'Error al buscar la pregunta',
+            error: error.message
+        });
+    }
+
+    if (!data) {
+        return res.status(404).json({
+            message: 'Pregunta no encontrada'
+        });
+    }
+
+    res.json(data);
+});
     
+//Agrego una nueva pregunta
+app.post('/api/preguntas', async (req, res) => {
+    const {
+        pregunta,
+        opciones,
+        respuesta_correcta, 
+        categoria,
+        dificultad
+} = req.body;
+
+    const { data, error } = await supabase
+    .from('preguntas')
+    .insert([{
+            pregunta,
+            opciones,
+            respuesta_correcta,
+            categoria,
+            dificultad
+        }])
+        .select()
+        .single();
+
+    if (error) {
+        return res.status(500).json({
+            message: 'Error al agregar la pregunta',
+            error: error.message
+        });
+    }
+
+    res.status(201).json(data);
 });
 
-app.post('/api/preguntas', (req, res) => {
+//Modifico una pregunta existente
+app.put('/api/preguntas/:id', async (req, res) => {
+    const { id } = req.params;
 
-const {
-    
-    pregunta, 
-    opciones, 
-    respuesta_correcta, 
-    categoria,
-    dificultad 
-    
-}= req.body;
+    const { data: preguntaExistente, error: errorBusqueda } =
+        await supabase
+            .from('preguntas')
+            .select('id')
+            .eq('id', id)
+            .maybeSingle();
 
-const resultado = db.prepare(`
-        INSERT INTO preguntas
-        (pregunta, opciones, respuesta_correcta, categoria, dificultad)
-        VALUES (?, ?, ?, ?, ?)
-    `).run(
+    if (errorBusqueda) {
+        return res.status(500).json({
+            message: 'Error al buscar la pregunta',
+            error: errorBusqueda.message
+        });
+    }
+
+    if (!preguntaExistente) {
+        return res.status(404).json({
+            message: 'Pregunta no encontrada'
+        });
+    }
+
+    const {
         pregunta,
-        JSON.stringify(opciones),
+        opciones,
         respuesta_correcta,
         categoria,
         dificultad
-    );
+    } = req.body;
 
-    const nuevaPregunta = db.prepare(
-        'SELECT * FROM preguntas WHERE id = ?'
-    ).get(resultado.lastInsertRowid);
+    const cambios = {};
 
-    nuevaPregunta.opciones = JSON.parse(nuevaPregunta.opciones);
+    if (pregunta !== undefined) cambios.pregunta = pregunta;
+    if (opciones !== undefined) cambios.opciones = opciones;
+    if (respuesta_correcta !== undefined) {
+        cambios.respuesta_correcta = respuesta_correcta;
+    }
+    if (categoria !== undefined) cambios.categoria = categoria;
+    if (dificultad !== undefined) cambios.dificultad = dificultad;
 
-    res.status(201).json(nuevaPregunta);
+    if (Object.keys(cambios).length === 0) {
+        return res.status(400).json({
+            message: 'No se enviaron datos para modificar'
+        });
+    }
+
+    const { data, error } = await supabase
+        .from('preguntas')
+        .update(cambios)
+        .eq('id', id)
+        .select()
+
+    if (error) {
+        return res.status(500).json({
+            message: 'Error al modificar la pregunta',
+            error: error.message
+        });
+    }
+    if (!data || data.length === 0) {
+    return res.status(404).json({
+        message: 'No se pudo modificar la pregunta'
+    });
+}
+
+    res.json(data);
 });
 
-app.put('/api/preguntas/:id', (req, res) => {
-    const { id } = req.params;
-    const pregunta = preguntas.find(p => p.id === parseInt(id));
-    if (!pregunta) {
-        res.status(404).json({ message: 'Pregunta no encontrada' });
-    } else {
-        pregunta.pregunta = req.body.pregunta || pregunta.pregunta;
-        pregunta.opciones = req.body.opciones || pregunta.opciones;
-        pregunta.respuesta_correcta = req.body.respuesta_correcta || pregunta.respuesta_correcta;
-        pregunta.categoria = req.body.categoria || pregunta.categoria;
-        pregunta.dificultad = req.body.dificultad || pregunta.dificultad;
-        res.json(pregunta);
-    }
-})
+//Elimina una pregunta por su id
+app.delete('/api/preguntas/:id', async (req, res) => {
 
-app.delete('/api/preguntas/:id', (req, res) => {
     const { id } = req.params;
-    const index = preguntas.findIndex(p => p.id === parseInt(id));
-    if (index === -1) {
-        res.status(404).json({ message: 'Pregunta no encontrada' });
-    } else {
-        preguntas.splice(index, 1);
-        res.json({ message: 'Pregunta eliminada' });
+
+    const { data: preguntaExistente, error: errorBusqueda } =
+        await supabase
+            .from('preguntas')
+            .select('id')
+            .eq('id', id)
+            .maybeSingle();
+
+    if (errorBusqueda) {
+        return res.status(500).json({
+            message: 'Error al buscar la pregunta',
+            error: errorBusqueda.message
+        });
     }
+
+    if (!preguntaExistente) {
+        return res.status(404).json({
+            message: 'Pregunta no encontrada'
+        });
+    }
+
+    const { error } = await supabase
+        .from('preguntas')
+        .delete()
+        .eq('id', id);
+
+    if (error) {
+        return res.status(500).json({
+            message: 'Error al eliminar la pregunta',
+            error: error.message
+        });
+    }
+
+    res.json({
+        message: 'Pregunta eliminada correctamente'
+    });
+});
+
+app.get('/probar-supabase', async (req, res) => {
+    console.log('Probando la conexión a Supabase...');
+    const { data, error } = await supabase
+        .from('preguntas')
+        .select('*')
+        .limit(1);
+
+    if (error) {
+        return res.json({
+            conexion: 'Error',
+            detalle: error
+        });
+    }
+
+    res.json({
+        conexion: 'Correcta',
+        datos: data
+    });
 });
 
 app.listen(PORT, () => {

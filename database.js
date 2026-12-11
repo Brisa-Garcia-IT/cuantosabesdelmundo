@@ -1,18 +1,12 @@
+require('dotenv').config();
 
-const Database = require('better-sqlite3');
+const { createClient } = require('@supabase/supabase-js');
 
-// Conectar con la base de datos
-const db = new Database('preguntas.db');
+const supabaseUrl = process.env.SUPABASE_URL.trim();
+const supabaseKey = process.env.SUPABASE_KEY.trim();
 
-db.exec(`
-    CREATE TABLE IF NOT EXISTS preguntas (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        pregunta TEXT NOT NULL,
-        opciones TEXT NOT NULL,
-        respuesta_correcta TEXT NOT NULL,
-        categoria TEXT NOT NULL,
-        dificultad TEXT NOT NULL
-    )
-`);
+console.log('URL de Supabase:', supabaseUrl);
 
-module.exports = db;
+const supabase = createClient(supabaseUrl, supabaseKey);
+
+module.exports = supabase;
